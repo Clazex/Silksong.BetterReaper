@@ -127,24 +127,7 @@ internal static class Patches {
 	[HarmonyPatch(typeof(HeroController), nameof(HeroController.TakeDamage))]
 	[HarmonyWrapSafe]
 	[HarmonyTranspiler]
-	private static IEnumerable<CodeInstruction> ReaperReduceDamageBySilk(IEnumerable<CodeInstruction> insts, ILGenerator generator) => new CodeMatcher(insts, generator)
-		.MatchForward( // Matches this.playerData.TakeHealth(damageAmount, this.IsInLifebloodState, true)
-			false,
-			new(OpCodes.Ldarg_0),
-			new(OpCodes.Ldfld, Info.OfField<HeroController>(nameof(HeroController.playerData))),
-			new(OpCodes.Ldarg_3),
-			new(OpCodes.Ldarg_0),
-			new(OpCodes.Call, Info.OfPropertyGet<HeroController>(nameof(HeroController.IsInLifebloodState))),
-			new(OpCodes.Ldc_I4_1),
-			new(OpCodes.Callvirt, Info.OfMethod<PlayerData>(nameof(PlayerData.TakeHealth)))
-		)
-		.Advance(2)
-		.RemoveInstruction()
-		.InsertAndAdvance( // Change to this.playerData.TakeHealth(Plugin.TakeSilkForDamage(this, damageAmount), this.IsInLifebloodState, true)
-			new(OpCodes.Ldarg_0),
-			new(OpCodes.Ldarg_3),
-			new(OpCodes.Call, Info.OfMethod<Plugin>(nameof(Plugin.TakeSilkForDamage)))
-		)
+	private static IEnumerable<CodeInstruction> RemoveReaperReset(IEnumerable<CodeInstruction> insts, ILGenerator generator) => new CodeMatcher(insts, generator)
 		.MatchForward( // Remove reset call, do it in PD.TakeHealth
 			false,
 			new(OpCodes.Ldarg_0),
@@ -155,14 +138,25 @@ internal static class Patches {
 
 	[HarmonyPatch(typeof(PlayerData), nameof(PlayerData.TakeHealth))]
 	[HarmonyWrapSafe]
-	[HarmonyPostfix]
-	private static void ResetReaperOnActualDamage(int amount) {
+	[HarmonyPrefix]
+	private static void ResetReaperOnActualDamage(PlayerData __instance, ref int amount) {
 		HeroController hc = HeroController.instance;
-		if (hc.reaperState.IsInReaperMode && amount > 0) {
+		if (!hc.ReaperState.IsInReaperMode) {
+			return;
+		}
+
+		int reduction = Math.Min(__instance.silk / Constants.SILK_PER_HEALTH, amount);
+		hc.TakeSilk(reduction * Constants.SILK_PER_HEALTH);
+		amount -= reduction;
+		Plugin.Logger.LogDebug($"Reaper mode reducing damage by {reduction} to {amount}");
+
+		if (amount > 0) {
 			// This is removed from HC.TakeDamage above
 			// We add it back here to be called when actually get damaged
 			Plugin.Logger.LogDebug("Resetting reaper mode");
 			hc.ResetReaperCrestState();
+		} else {
+			Plugin.Logger.LogDebug("Exempted reaper mode reset");
 		}
 	}
 }

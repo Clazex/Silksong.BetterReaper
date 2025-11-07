@@ -39,17 +39,4 @@ public sealed partial class BetterReaperPlugin : BaseUnityPlugin {
 			hc.AddSilk(Constants.SILK_PER_HEALTH, true);
 		}
 	}
-
-	internal static int TakeSilkForDamage(HeroController hc, int damageAmount) {
-		if (!hc.ReaperState.IsInReaperMode) {
-			return damageAmount;
-		}
-
-		PlayerData pd = hc.playerData;
-		int reduction = Math.Min(pd.silk / Constants.SILK_PER_HEALTH, damageAmount);
-		hc.TakeSilk(reduction * Constants.SILK_PER_HEALTH);
-		damageAmount -= reduction;
-		Logger.LogDebug($"Reaper mode reducing damage by {reduction} to {damageAmount}");
-		return damageAmount;
-	}
 }
